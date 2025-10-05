@@ -1,0 +1,10 @@
+pandas
+requests
+numpy
+faiss-cpu
+python-dotenv
+google-genai
+tqdm
+sentence-transformers
+fastapi
+uvicorn

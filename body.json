@@ -1,0 +1,5 @@
+{
+  "query": "How does microgravity affect bone remodeling?",
+  "topk": 3,
+  "use_local": false
+}
