@@ -304,7 +304,31 @@ def _title_and_link_from_doc(doc: str, doc_id: str) -> tuple[str, str]:
         link = f"https://pubmed.ncbi.nlm.nih.gov/{num}/"
     return title, link
 
-def answer_from_hits(query: str, hits, texts: list[str], client: genai.Client) -> str:
+def _format_history(history: list[dict[str, str]] | None, limit: int = 6) -> str:
+    """Convert chat history to a concise text block for the prompt."""
+    if not history:
+        return ""
+
+    cleaned: list[str] = []
+    # limit the number of turns to avoid prompt bloat (most recent first)
+    for turn in history[-limit:]:
+        role = (turn.get("role") or "").strip().lower()
+        if role not in {"user", "assistant"}:
+            continue
+        content = (turn.get("content") or "").strip()
+        if not content:
+            continue
+        role_label = "User" if role == "user" else "Assistant"
+        cleaned.append(f"{role_label}: {content}")
+
+    if not cleaned:
+        return ""
+
+    return "Conversation so far:\n" + "\n".join(cleaned)
+
+
+def answer_from_hits(query: str, hits, texts: list[str], client: genai.Client,
+                     history: list[dict[str, str]] | None = None) -> str:
     # Compose context fără coduri, doar titlu + abstract
     ctx_chunks = []
     for h in hits:
@@ -314,12 +338,25 @@ def answer_from_hits(query: str, hits, texts: list[str], client: genai.Client) -
         ctx_chunks.append(doc[:2000])
     context = "\n\n---\n\n".join(ctx_chunks)
 
-    prompt = (
-        "Answer in ENGLISH only. Provide ONE comprehensive, precise, and accurate explanation to the user's question. "
-        "Base your answer ONLY on the provided context. Do NOT include citations or any PMC/PMID codes. "
-        "If evidence is mixed, reconcile it clearly.\n\n"
-        f"Context:\n{context}\n\nQuestion: {query}\n\nAnswer:"
-    )
+    history_block = _format_history(history)
+
+    prompt_parts = [
+        "You are the NASA Space Biology research assistant.",
+        "Answer in ENGLISH only.",
+        "Provide ONE comprehensive, precise, and accurate explanation to the user's latest question.",
+        "Base your answer ONLY on the provided context from the corpus.",
+        "Do NOT fabricate information and do NOT include citations or any PMC/PMID codes.",
+        "If evidence is mixed, reconcile it clearly.",
+    ]
+
+    if history_block:
+        prompt_parts.append(history_block)
+
+    prompt_parts.append(f"Context:\n{context}")
+    prompt_parts.append(f"Latest question: {query}")
+    prompt_parts.append("Answer:")
+
+    prompt = "\n\n".join(prompt_parts)
     resp = client.models.generate_content(
         model=GEN_MODEL,
         contents=[{"role": "user", "parts": [{"text": prompt}]}]
